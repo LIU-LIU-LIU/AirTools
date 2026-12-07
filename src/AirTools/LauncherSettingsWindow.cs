@@ -617,11 +617,14 @@ public sealed class LauncherSettingsWindow : Ui.FluentWindow
         {
             if (string.IsNullOrWhiteSpace(name.Text)) throw new ArgumentException("任务名称不能为空");
             task.Name = name.Text.Trim(); task.Alias = alias.Text; task.Icon = icon.Text; task.Kind = kinds[Math.Max(0, kind.SelectedIndex)];
-            task.Hotkey = hotkey.Text.Trim(); task.Executable = exe.Text.Trim(); task.WorkingDirectory = dir.Text.Trim();
+            task.Hotkey = hotkey.Text.Trim();
+            exe.Text = task.Executable = PathInput.Normalize(exe.Text);
+            dir.Text = task.WorkingDirectory = PathInput.Normalize(dir.Text);
             task.Arguments = args.Text.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries); task.Script = script.Text; task.TerminalPolicy = policies[Math.Max(0, policy.SelectedIndex)];
             if (!int.TryParse(port.Text, out var parsed) || parsed is < 1 or > 65535) throw new ArgumentException("SSH 端口应为 1–65535");
             if (task.Host != host.Text.Trim() || task.Port != parsed) task.Fingerprint = ""; else task.Fingerprint = fingerprint.Text.Trim();
-            task.Host = host.Text.Trim(); task.Port = parsed; task.Username = user.Text.Trim(); task.PrivateKey = key.Text.Trim(); task.Interface = iface.Text.Trim(); task.Tcpdump = tcpdump.Text.Trim(); task.CaptureFilter = filter.Text.Trim(); task.ExtraCaptureArguments = extra.Text;
+            task.Host = host.Text.Trim(); task.Port = parsed; task.Username = user.Text.Trim(); task.Interface = iface.Text.Trim(); task.Tcpdump = tcpdump.Text.Trim(); task.CaptureFilter = filter.Text.Trim(); task.ExtraCaptureArguments = extra.Text;
+            key.Text = task.PrivateKey = PathInput.Normalize(key.Text);
             if (clearPassword.IsChecked == true) task.EncryptedPassword = "";
             if (password.Password.Length > 0) task.EncryptedPassword = TaskRunner.Protect(password.Password);
             password.Clear(); clearPassword.IsChecked = false;

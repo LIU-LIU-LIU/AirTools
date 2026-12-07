@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Windows.Input;
 
@@ -8,6 +10,32 @@ namespace AirTools.Services;
 
 public enum LaunchKind { Program, Terminal, PowerShell, SshCapture }
 public enum TerminalPolicy { Close, KeepOnFailure, Keep }
+
+internal static class PathInput
+{
+    public static string Normalize(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return value ?? "";
+
+        var cleaned = new StringBuilder(value.Length);
+        foreach (char character in value)
+        {
+            var category = char.GetUnicodeCategory(character);
+            if (category is UnicodeCategory.Control or UnicodeCategory.Format) continue;
+            cleaned.Append(character);
+        }
+
+        var path = cleaned.ToString().Trim();
+        if (path.Length >= 2 && path[0] == '"' && path[^1] == '"')
+        {
+            path = path[1..^1].Trim();
+        }
+
+        // Windows permits some format characters in actual file names.
+        return path != value && (File.Exists(value) || Directory.Exists(value)) ? value : path;
+    }
+}
+
 public sealed class LaunchTask
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -31,6 +59,12 @@ public sealed class LaunchTask
     public string Tcpdump { get; set; } = "tcpdump";
     public string CaptureFilter { get; set; } = "not tcp port 22";
     public string ExtraCaptureArguments { get; set; } = "";
+    internal void NormalizePaths()
+    {
+        Executable = PathInput.Normalize(Executable);
+        WorkingDirectory = PathInput.Normalize(WorkingDirectory);
+        PrivateKey = PathInput.Normalize(PrivateKey);
+    }
     public override string ToString() => Name;
 }
 
@@ -69,7 +103,12 @@ public sealed class LauncherSettings
     {
         if (File.Exists(SettingsPath))
         {
-            try { return JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(SettingsPath)) ?? new(); }
+            try
+            {
+                var settings = JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(SettingsPath)) ?? new();
+                settings.NormalizePaths();
+                return settings;
+            }
             catch (Exception ex) { System.Windows.MessageBox.Show("启动器配置无法读取，原文件不会被覆盖：\n" + ex.Message); throw; }
         }
         var legacy = Tools.Clipboard.Models.ClipboardAppSettings.Load();
@@ -83,10 +122,16 @@ public sealed class LauncherSettings
     }
     public void Save()
     {
+        NormalizePaths();
         Directory.CreateDirectory(DataDirectory);
         var temp = SettingsPath + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, SettingsPath, true);
+    }
+    private void NormalizePaths()
+    {
+        if (Tasks == null) return;
+        foreach (var task in Tasks) task?.NormalizePaths();
     }
     public void Validate()
     {

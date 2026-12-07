@@ -28,6 +28,9 @@ internal static class Program
         Directory.CreateDirectory(root); Environment.SetEnvironmentVariable("AIRTOOLS_DATA_DIRECTORY", root);
         try
         {
+            CheckLauncherPaths(root);
+            if (args.Contains("--launcher-paths")) return 0;
+
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary());
             app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
@@ -167,6 +170,47 @@ internal static class Program
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    private static void CheckLauncherPaths(string root)
+    {
+        var dataDirectory = Directory.CreateDirectory(Path.Combine(root, "legacy-path-settings")).FullName;
+        Environment.SetEnvironmentVariable("AIRTOOLS_DATA_DIRECTORY", dataDirectory);
+        try
+        {
+            var executable = Path.Combine(dataDirectory, "Program Files", "Wireshark.exe");
+            var workingDirectory = Directory.CreateDirectory(Path.GetDirectoryName(executable)!).FullName;
+            File.WriteAllText(executable, "");
+            var key = Path.Combine(workingDirectory, "capture.pem");
+            var legacyTask = new LaunchTask
+            {
+                Kind = LaunchKind.SshCapture,
+                Executable = "\u202A\"" + executable + "\"\u202C",
+                WorkingDirectory = workingDirectory + "\u200E",
+                PrivateKey = "\u2066" + key + "\u2069"
+            };
+            var config = new LauncherSettings { Tasks = new() { legacyTask } };
+            File.WriteAllText(LauncherSettings.SettingsPath, System.Text.Json.JsonSerializer.Serialize(config));
+
+            var loaded = LauncherSettings.Load();
+            var task = loaded.Tasks.Single();
+            Check(task.Executable == executable && File.Exists(task.Executable) &&
+                  task.WorkingDirectory == workingDirectory && task.PrivateKey == key,
+                "加载旧配置时清理不可见路径字符和引号");
+
+            var literalPath = Path.Combine(workingDirectory, "test\u200Bkey.pem");
+            File.WriteAllText(literalPath, "");
+            task.Executable = "\u202A" + executable;
+            task.PrivateKey = literalPath;
+            loaded.Save();
+            var saved = System.Text.Json.JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(LauncherSettings.SettingsPath))!;
+            Check(saved.Tasks.Single().Executable == executable, "将清理后的路径写入配置");
+            Check(saved.Tasks.Single().PrivateKey == literalPath, "保留已有文件名中的格式字符");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AIRTOOLS_DATA_DIRECTORY", root);
+        }
+    }
+
     private static void TestImage(int width, int height, double dpi)
     {
         var image = BitmapSource.Create(width, height, dpi, dpi, PixelFormats.Bgra32, null, new byte[width * height * 4], width * 4); image.Freeze();

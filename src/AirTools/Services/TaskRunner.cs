@@ -54,6 +54,7 @@ public sealed class TaskRunner : ITaskRunner, IDisposable
         if (!_running.TryAdd(task.Id, cancel)) { cancel.Dispose(); StatusChanged?.Invoke(task.Name + " 已在运行"); return; }
         try
         {
+            task.NormalizePaths();
             if (task.Kind == LaunchKind.SshCapture) await CaptureAsync(task, cancel.Token);
             else if (task.Kind == LaunchKind.Program)
             {
@@ -128,11 +129,13 @@ public sealed class TaskRunner : ITaskRunner, IDisposable
     }
     public async Task TestAsync(LaunchTask task)
     {
+        task.NormalizePaths();
         await Task.Run(() => { using var ssh = CreateSsh(task); ssh.Connect(); using var command = ssh.CreateCommand(QuoteSh(task.Tcpdump) + " --version"); command.CommandTimeout = TimeSpan.FromSeconds(10); var result = command.Execute(); if (command.ExitStatus != 0) throw new IOException(command.Error); });
     }
     private async Task CaptureAsync(LaunchTask task, CancellationToken token)
     {
-        if (!File.Exists(task.Executable)) throw new FileNotFoundException("找不到 Wireshark，请编辑程序路径", task.Executable);
+        if (task.Executable.Length == 0) throw new ArgumentException("请配置 Wireshark 路径");
+        if (!File.Exists(task.Executable)) throw new FileNotFoundException("找不到 Wireshark，请检查路径：" + task.Executable, task.Executable);
         using var ssh = CreateSsh(task);
         await Task.Run(() => ssh.Connect(), token);
         token.ThrowIfCancellationRequested();
