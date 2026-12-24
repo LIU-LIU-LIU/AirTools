@@ -269,23 +269,29 @@ final class AirToolsApp: NSObject, NSApplicationDelegate, ObservableObject {
                 return
             }
             self.refreshPasteAccess()
-            if !CGPreflightPostEventAccess() {
-                if self.pasteAccess.pasteUsingMenu(in: target.processIdentifier) { report("已发送粘贴") }
-                else { report("已复制 · 当前无法自动粘贴") }
+            if self.pasteAccess.accessibility && self.pasteAccess.pasteUsingMenu(in: target.processIdentifier) {
+                report("已发送粘贴")
                 return
             }
-            guard let source = CGEventSource(stateID: .privateState),
-                  let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
-                  let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else {
-                report("已复制 · 无法生成粘贴按键")
+            guard self.simulateKeyboardPaste(to: target.processIdentifier) else {
+                report("已复制 · 无法模拟粘贴按键")
                 return
             }
-            down.flags = .maskCommand
-            up.flags = .maskCommand
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
             report("已发送粘贴")
         }
+    }
+
+    private func simulateKeyboardPaste(to pid: pid_t) -> Bool {
+        guard let source = CGEventSource(stateID: .privateState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else {
+            return false
+        }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.postToPid(pid)
+        up.postToPid(pid)
+        return true
     }
 
     func requestPasteAccess() {
